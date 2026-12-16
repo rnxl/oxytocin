@@ -3,6 +3,11 @@
 </p>
 
 # Hermes Agent ☤
+
+**This fork: Windows desktop control through Freefall.** Type to Hermes; Freefall
+captures the screen and executes native input batches. Run `Start-Freefall.ps1 -Setup`
+with the [companion Freefall fork](https://github.com/rnxl/freefall/tree/pre-release)
+cloned beside this checkout. See [setup, behavior and verification](integrations/freefall/README.md).
 <p align="center">
   <a href="https://hermes-agent.nousresearch.com/">Hermes Agent</a> | <a href="https://hermes-agent.nousresearch.com/">Hermes Desktop</a>
 </p>
