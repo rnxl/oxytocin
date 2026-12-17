@@ -19,12 +19,12 @@ def version_info():
 
     labels = {"CompanyName": "rnxl / Hermes and Freefall contributors", "ProductName": "Oxytocin",
               "FileDescription": "Oxytocin - A fork of Hermes Agent", "InternalName": "Oxytocin",
-              "OriginalFilename": "Oxytocin.exe", "FileVersion": "0.1.1.0", "ProductVersion": "0.1.1",
+              "OriginalFilename": "Oxytocin.exe", "FileVersion": "0.1.2.0", "ProductVersion": "0.1.2",
               "LegalCopyright": "MIT - rnxl, Nous Research and Freefall contributors"}
     strings = [node(key, (value + "\0").encode("utf-16le"), text=True) for key, value in labels.items()]
     table = node("StringFileInfo", children=[node("040904B0", children=strings, text=True)], text=True)
     translation = node("VarFileInfo", children=[node("Translation", struct.pack("<HH", 1033, 1200))], text=True)
-    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, 1, 0x10000, 1, 0x10000, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, 1, 0x20000, 1, 0x20000, 0x3F, 0, 0x40004, 1, 0, 0, 0)
     return node("VS_VERSION_INFO", fixed, [table, translation])
 
 

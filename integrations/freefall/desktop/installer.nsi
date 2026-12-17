@@ -7,10 +7,10 @@ SetCompressor zlib
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 BrandingText "Oxytocin · A fork of Hermes Agent"
-VIProductVersion "0.1.1.0"
+VIProductVersion "0.1.2.0"
 VIAddVersionKey "ProductName" "Oxytocin"
 VIAddVersionKey "FileDescription" "Oxytocin Windows app installer"
-VIAddVersionKey "FileVersion" "0.1.1"
+VIAddVersionKey "FileVersion" "0.1.2"
 VIAddVersionKey "LegalCopyright" "MIT · rnxl and Hermes / Freefall contributors"
 Page directory
 Page instfiles
@@ -25,7 +25,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Oxytocin" "DisplayName" "Oxytocin"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Oxytocin" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Oxytocin" "DisplayVersion" "0.1.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Oxytocin" "DisplayVersion" "0.1.2"
 SectionEnd
 Section "Uninstall"
   Delete "$DESKTOP\Oxytocin.lnk"
