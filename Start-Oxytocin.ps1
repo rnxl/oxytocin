@@ -29,12 +29,12 @@ try {
         & (Join-Path $repo 'setup-hermes.ps1') -RuntimeOnly
         if ($LASTEXITCODE -ne 0) { throw 'Hermes setup failed.' }
     }
-    if (-not (Test-Path -LiteralPath $freefallPython)) { throw 'Freefall is not prepared. Run .\Start-Freefall.ps1 -Setup.' }
+    if (-not (Test-Path -LiteralPath $freefallPython)) { throw 'Freefall is not prepared. Run .\Start-Oxytocin.ps1 -Setup.' }
     $bootstrapRoot = Join-Path $env:HERMES_RUNTIME_DIR 'bootstrap-python'
     $bootstrap = Get-ChildItem -LiteralPath $bootstrapRoot -Directory -Filter 'cpython-*-windows-*-none' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'python.exe' } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $bootstrap) { throw 'Hermes is not prepared. Run .\Start-Freefall.ps1 -Setup.' }
+    if (-not $bootstrap) { throw 'Hermes is not prepared. Run .\Start-Oxytocin.ps1 -Setup.' }
     $env:PYTHONPATH = $repo
     Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
     Remove-Item Env:VIRTUAL_ENV -ErrorAction SilentlyContinue
@@ -57,7 +57,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'No usable local vision/tool model was discovered. See .freefall-profile\freefall-models.json.' }
     }
     if (-not $ConfigureOnly -and -not $DiscoverOnly) {
-        Write-Host "Hermes + Freefall: $mode on display $Display. Type your request. Esc twice stops desktop input."
+        Write-Host "Oxytocin (Hermes + Freefall): $mode on display $Display. Type your request. Esc twice stops desktop input."
         & $bootstrap (Join-Path $repo 'hermes') chat --toolsets 'freefall,skills,clarify' --skills freefall-desktop @ChatArguments
         if ($LASTEXITCODE -ne 0) { throw 'Hermes chat exited with an error.' }
     }

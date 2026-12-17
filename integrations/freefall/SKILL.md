@@ -14,7 +14,7 @@ metadata:
 
 ## Prerequisites
 
-The `freefall` MCP server must be configured by `Start-Freefall.ps1`. Use a
+The `freefall` MCP server must be configured by Oxytocin or `Start-Oxytocin.ps1`. Use a
 vision-capable Hermes model. The selected Windows monitor must be unlocked.
 
 ## Control loop

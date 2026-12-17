@@ -1,0 +1,47 @@
+'use strict';
+const { chromium } = require(process.env.OXYTOCIN_PLAYWRIGHT);
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+(async () => {
+  const output = path.resolve('.build/oxytocin-qa'); fs.mkdirSync(output, { recursive: true });
+  const browser = await chromium.launch({ executablePath: process.env.OXYTOCIN_CHROME, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.goto(pathToFileURL(path.join(__dirname, 'ui', 'index.html')).href);
+    await page.getByText('UI preview', { exact: true }).waitFor();
+    assert.equal(await page.locator('.brand').innerText(), 'oxytocin\nA fork of Hermes Agent');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(20, 20, 21)');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({ path: path.join(output, 'desktop.png'), fullPage: true });
+    await page.locator('#models-button').click();
+    await page.locator('#models-dialog').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.model-row').count(), 3);
+    await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+    await page.getByRole('button', { name: /Write a packing list/ }).click();
+    await page.locator('#send-button').click();
+    await page.waitForFunction(() => document.querySelector('#progress-title').textContent === 'Sample task complete');
+    assert.equal(await page.locator('.message.user').count(), 1);
+    assert.equal(await page.locator('.message.assistant').count(), 1);
+    assert.equal(await page.locator('#activity-count').textContent(), '3');
+    assert.equal(await page.locator('#sample-doc-title').textContent(), 'Weekend packing list');
+    await page.locator('#new-task').click();
+    await page.locator('#prompt').fill('<img src=x onerror="window.pwned=true">');
+    await page.locator('#send-button').click();
+    await page.locator('#stop-button').click();
+    assert.equal(await page.locator('#stop-label').textContent(), 'Resume control');
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    await page.locator('#stop-button').click();
+    assert.equal(await page.locator('#stop-label').textContent(), 'Stop control');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.locator('#menu-button').click();
+    assert.equal(await page.locator('#sidebar').evaluate(el => el.classList.contains('open')), true);
+    await page.locator('#close-sidebar').click();
+    await page.screenshot({ path: path.join(output, 'mobile.png'), fullPage: true });
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ web_ui: 'exercised', checks: ['desktop layout', 'local-model drawer', 'chat and streaming', 'activity log', 'sample screen update', 'new chat', 'stop and resume', 'untrusted text escaping', 'mobile layout and menu'], errors }));
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

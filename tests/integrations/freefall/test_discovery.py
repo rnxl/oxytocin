@@ -9,6 +9,7 @@ import pytest
 from hermes_cli.config_store import ConfigLayer, ConfigStore
 from hermes_constants import get_hermes_home
 from integrations.freefall import discovery
+from tools.vision_tools import _native_tool_result_images
 
 
 @pytest.fixture
@@ -70,6 +71,7 @@ def test_discovery_selects_largest_verified_vision_tool_model(model_server, monk
     assert config["model"]["default"] == "vision-72B"
     assert config["model"]["base_url"] == f"http://127.0.0.1:{port}/v1"
     assert config["agent"]["image_input_mode"] == "native"
+    assert _native_tool_result_images("custom", "vision-72B", config), "Verified custom models must receive MCP screenshots"
 
 
 def test_network_scope_and_size_bounds():

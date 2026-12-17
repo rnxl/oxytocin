@@ -1,17 +1,31 @@
-# Hermes + Freefall for Windows
+# Oxytocin: Hermes + Freefall for Windows
 
-Type to Hermes. Hermes is the vision and reasoning model; the companion Freefall
+Type to Hermes. Hermes orchestrates the vision and reasoning model; the companion Freefall
 fork handles native Windows capture, keyboard and mouse input through a persistent
 local MCP process. This is the Skydive-style interaction requested for this fork,
 implemented with open-source Freefall. No proprietary Skydive API is required.
 
-## Start
+## Windows app
 
-Clone both forks beside one another on branch `pre-release`, install Python 3.11+
+The [Oxytocin Windows app](desktop/README.md) includes a chat UI and its runtimes.
+Download the installer or portable ZIP from
+[Releases](https://github.com/rnxl/oxytocin/releases), then open Oxytocin.
+No terminal is required for normal use. The app keeps automatic LAN model
+discovery and offers chat history, a screen preview, action history, confirmation
+forms, and Stop/Resume controls. Its data is under `%APPDATA%/Oxytocin`.
+
+The [browser preview](https://github.com/rnxl/oxytocin) is UI-only
+and uses sample responses. It has no desktop access.
+
+## Terminal launcher
+
+Clone [Oxytocin](https://github.com/rnxl/oxytocin) and the
+[Freefall fork](https://github.com/rnxl/oxytocin-freefall) beside one another on
+branch `pre-release`, using `freefall` as the companion checkout's directory name. Install Python 3.11+
 and Git, then run in PowerShell from the Hermes checkout:
 
 ```powershell
-.\Start-Freefall.ps1 -Setup
+.\Start-Oxytocin.ps1 -Setup
 ```
 
 Setup uses Hermes' official hash-verified PM runtime and a separate Freefall venv.
@@ -23,15 +37,15 @@ probe. Text-only models and embedding models are excluded. The probe sends a
 synthetic two-color image and requires the correct colors through a tool call;
 it never sends your desktop during discovery. Model loading can take time.
 
-Run `.\Start-Freefall.ps1` next time. Optional parameters:
+Run `.\Start-Oxytocin.ps1` next time. Optional parameters:
 
 ```powershell
-.\Start-Freefall.ps1 -DryRun
-.\Start-Freefall.ps1 -Display 2
-.\Start-Freefall.ps1 -FreefallDirectory C:\code\freefall
-.\Start-Freefall.ps1 -ConfigureOnly
-.\Start-Freefall.ps1 -DiscoverOnly
-.\Start-Freefall.ps1 -Network 192.168.1.0/24 -Ports '11434,1234,8000,8080,5000,9000'
+.\Start-Oxytocin.ps1 -DryRun
+.\Start-Oxytocin.ps1 -Display 2
+.\Start-Oxytocin.ps1 -FreefallDirectory C:\code\freefall
+.\Start-Oxytocin.ps1 -ConfigureOnly
+.\Start-Oxytocin.ps1 -DiscoverOnly
+.\Start-Oxytocin.ps1 -Network 192.168.1.0/24 -Ports '11434,1234,8000,8080,5000,9000'
 ```
 
 The launcher keeps its default profile in `.freefall-profile` and runtime in

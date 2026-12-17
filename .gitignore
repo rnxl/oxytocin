@@ -1,6 +1,7 @@
 .DS_Store
 /.freefall-profile/
 /.freefall-runtime/
+/release/
 /venv/
 /venv.old/
 /venv.stale.runtime-*/

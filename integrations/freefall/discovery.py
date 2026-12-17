@@ -215,7 +215,9 @@ def verify(model: Model, timeout=120) -> Model:
 def configure_model(model: Model):
     from hermes_cli.config_store import ConfigStore
 
-    config = {"provider": "custom", "default": model.name, "base_url": model.endpoint, "api_key": ""}
+    if not (model.verified and model.vision and model.tools):
+        raise ValueError("Verify image and tool support before selecting a model")
+    config = {"provider": "custom", "default": model.name, "base_url": model.endpoint, "api_key": "", "supports_vision": True}
     if model.context_length:
         config["context_length"] = model.context_length
     ConfigStore.active().set_key("model", config)
