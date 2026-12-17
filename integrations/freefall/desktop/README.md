@@ -1,8 +1,8 @@
 # Oxytocin Windows app
 
 Oxytocin is a standalone chat app around Hermes' documented `AIAgent` library. The
-same graphite HTML/CSS/JS renders in the sandboxed native app and the
-[interactive browser preview](https://github.com/rnxl/oxytocin).
+same graphite HTML/CSS/JS renders in the sandboxed native app and a local
+browser preview. Open [ui/index.html](ui/index.html) from the checkout.
 The browser preview uses sample data and cannot control a computer.
 
 ## Runtime

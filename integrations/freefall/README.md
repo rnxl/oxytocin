@@ -14,8 +14,8 @@ No terminal is required for normal use. The app keeps automatic LAN model
 discovery and offers chat history, a screen preview, action history, confirmation
 forms, and Stop/Resume controls. Its data is under `%APPDATA%/Oxytocin`.
 
-The [browser preview](https://github.com/rnxl/oxytocin) is UI-only
-and uses sample responses. It has no desktop access.
+Open `desktop/ui/index.html` locally for a UI-only browser preview with sample
+responses. It has no desktop access.
 
 ## Terminal launcher
 

@@ -6,7 +6,7 @@
 
 The interface uses solid graphite surfaces, a chat workspace, a desktop preview, an action history, saved conversations, and a persistent Stop control. Automatic discovery searches your PC and connected private network for Ollama, LM Studio, and compatible model servers. It prefers the largest model that passes an image-and-tool-call check; it never selects a public provider as a fallback.
 
-[Try the UI in your browser](https://github.com/rnxl/oxytocin) · [Download for Windows x64](https://github.com/rnxl/oxytocin/releases) · [Setup and technical details](integrations/freefall/README.md)
+[Download for Windows x64](https://github.com/rnxl/oxytocin/releases) · [Setup and technical details](integrations/freefall/README.md) · [UI preview source](integrations/freefall/desktop/ui/index.html)
 
 ## Open the app
 
