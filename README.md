@@ -26,7 +26,6 @@ Discovery sends a synthetic image to candidate servers. During a desktop task, s
 
 - **Hermes Agent:** [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent), MIT. Oxytocin retains the Hermes agent core and its upstream names, APIs, licenses, and contributor history. The original project guide is preserved in [README.hermes.md](README.hermes.md).
 - **Freefall:** [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall), MIT. Our Windows backend is [rnxl/oxytocin-freefall](https://github.com/rnxl/oxytocin-freefall).
-- **Design:** follows [unslop by Damir Sokolovsky (@heydamir)](https://heydamir.design/unslop), CC BY 4.0. The [design record](integrations/freefall/desktop/unslop.md) describes the graphite direction and implementation passes.
 
 Oxytocin is an independent fork, not an official Nous Research product. The product name, app icon, installer, repository, and new launcher use Oxytocin; upstream package names remain for compatibility and attribution.
 
