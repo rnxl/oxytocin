@@ -99,3 +99,27 @@ def test_native_mcp_image_alias_is_supported():
 def test_browser_target_handles_sentence_punctuation_and_url_queries():
     assert browser_target("Open https://github.com.")["host"] == "github.com"
     assert browser_target("Visit https://github.com?tab=repositories")["host"] == "github.com"
+
+
+@pytest.mark.parametrize("host,locked,expected", [("github.com", False, True), ("example.com", False, False),
+    ("github.com", True, False)])
+def test_hermes_native_launch_with_stale_title_requires_matching_receipt_and_screen_check(monkeypatch, host, locked, expected):
+    runtime = Runtime(lambda *_: None)
+    runtime.selected = {"name":"fixture", "endpoint":"http://127.0.0.1:1234/v1"}
+    evidence = Evidence("Open https://github.com in Chromium and describe the page", "drive")
+    result = observation(process="chrome.exe", title="Untitled - Chromium", status="executed")
+    metadata = json.loads(result["content"][0]["text"])
+    metadata["opened_url"] = {"url":f"https://{host}/", "browser":"chromium"}
+    metadata["results"][0]["line"] = f"open_url https://{host}/"
+    metadata["desktop"]["input_available"] = not locked
+    result["content"][0]["text"] = json.dumps(metadata)
+    evidence.record("mcp__freefall__desktop_open_url", result)
+    runtime.evidence = evidence
+    checks = []
+    def critic(*_):
+        checks.append(True)
+        return {"status":"complete", "evidence":"Visible address and page checked", "next_step":""}
+    monkeypatch.setattr("integrations.freefall.desktop.runtime.screen_check", critic)
+    missing, visual = runtime._completion_check("Opened the website", careful=False)
+    assert (missing is None) == expected and visual == expected and bool(checks) == expected
+    runtime.pool.shutdown(wait=True)

@@ -16,6 +16,7 @@ from hermes_cli.config_store import ConfigStore
 from hermes_constants import get_hermes_home
 from integrations.freefall import discovery
 from integrations.freefall.desktop.evidence import Evidence, action_requested, claims_execution, screen_check, tool_image
+from integrations.freefall.desktop.navigation import parse_navigation, run_navigation
 
 
 class Runtime:
@@ -184,13 +185,13 @@ class Runtime:
             self.output_chunks.append(text)
 
     def tool_start(self, call_id, name, args):
-        if name.endswith("desktop_act") and self.mode == "drive":
+        if name.endswith(("desktop_act", "desktop_open_url")) and self.mode == "drive":
             self.acting = True
             self.emit("cursor", {"active": True})
         self.emit("activity", {"id": call_id, "name": name, "args": args, "status": "running"})
 
     def tool_complete(self, call_id, name, args, result):
-        if name.endswith("desktop_act"):
+        if name.endswith(("desktop_act", "desktop_open_url")):
             self.acting = False
             self.emit("cursor", {"active": False})
         if self.evidence and name.startswith("mcp__freefall__"):
@@ -222,7 +223,8 @@ class Runtime:
     def _completion_check(self, candidate, careful):
         assert self.evidence is not None
         missing = self.evidence.missing(candidate)
-        if missing is not None or not careful or not (action_requested(self.evidence.task) or claims_execution(candidate)):
+        native_fallback = missing is not None and self.evidence.native_launch_matches_task()
+        if (missing is not None and not native_fallback) or (not careful and not native_fallback) or not (action_requested(self.evidence.task) or claims_execution(candidate)):
             return missing, False
         self.emit("phase", {"title": "Checking the result on screen", "detail": "Comparing the captured result with your request"})
         try:
@@ -296,12 +298,16 @@ class Runtime:
         token = set_hermes_interactive_context(True)
         try:
             with bound_form_asker(self.ask):
-                if self.agent is None or self.agent_chat != chat_id:
-                    self.agent = self._make_agent(chat_id, message_id)
-                    self.agent_chat = chat_id
+                navigation = parse_navigation(text) if self.mode == "drive" else None
+                if navigation:
+                    final = run_navigation(self, chat, text, navigation)
                 else:
-                    self.agent.stream_delta_callback = self._stream_delta
-                final = self._run_checked(chat, text)
+                    if self.agent is None or self.agent_chat != chat_id:
+                        self.agent = self._make_agent(chat_id, message_id)
+                        self.agent_chat = chat_id
+                    else:
+                        self.agent.stream_delta_callback = self._stream_delta
+                    final = self._run_checked(chat, text)
             chat["messages"].append({"id": message_id, "role": "assistant", "text": final})
             chat["updated"] = time.time()
             self.save()
@@ -312,7 +318,13 @@ class Runtime:
             reset_hermes_interactive_context(token)
 
     @staticmethod
-    def call_desktop(name):
+    def call_desktop(name, args=None):
+        if name == "desktop_open_url":
+            from tools.calls import handle_function_call
+
+            # The registered handler carries the caller's form/approval context
+            # into the MCP session; raw ClientSession calls lose that context.
+            return handle_function_call("mcp__freefall__desktop_open_url", args or {}, enabled_toolsets=["freefall"])
         from tools.mcp.models import get_runtime_store
         from tools.mcp.runtime import _run_on_mcp_loop
 
@@ -320,7 +332,7 @@ class Runtime:
         session = server.session if server is not None else None
         if session is None:
             raise ValueError("Desktop connection is not ready")
-        return _run_on_mcp_loop(lambda: session.call_tool(name, {}), timeout=15)
+        return _run_on_mcp_loop(lambda: session.call_tool(name, args or {}), timeout=25)
 
     def capture(self):
         result = self.call_desktop("desktop_observe")

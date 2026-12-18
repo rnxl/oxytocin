@@ -82,6 +82,7 @@
     persist();
   }
   function readableAction(name) {
+    if (name.includes('open_url')) return 'Opened the requested website';
     if (name.includes('observe')) return 'Observed the screen';
     if (name.includes('act')) return 'Ran desktop actions';
     if (name.includes('stop')) return 'Stopped desktop control';

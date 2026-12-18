@@ -18,9 +18,11 @@ The browser version is an interactive **UI preview with sample responses and a s
 
 ## Reliable desktop actions
 
+Explicit website requests such as `open github on chrominuim` use a native Windows browser launcher. It finds the installed browser and opens the URL without model-generated keystrokes, including when the browser is closed. Compound tasks continue through Hermes. Simple URL requests are authorized by the typed request; model-proposed URL launches still use the app confirmation flow.
+
 The visible AI pointer follows real input while the agent acts. **Careful** mode is the default: short action batches, native execution receipts, a fresh screenshot check by the same local model, and at most two correction attempts. **Fast** skips the extra model check and keeps execution receipt checks. Changing quality starts a new task.
 
-A model saying “done” does not execute input. Oxytocin withholds unverified completion text and reports missing evidence when no action ran. Opening GitHub requires a matching foreground browser process and window title as well as the screen check in Careful mode; this is not independent proof of the exact URL. The model check can still be wrong.
+A model saying “done” does not execute input. Oxytocin withholds unverified completion text and reports missing evidence when no action ran. Native website opens require a real launch receipt and the requested foreground browser. A matching title confirms the site; when Windows reports an unhelpful title such as “Untitled,” the local vision model checks the actual screenshot. That model check can still be wrong.
 
 Discovery tests automatic structured tool calling. If it fails, the app shows the reason. On the model server, use the model’s matching chat template and native tool parser. Ordinary text containing a pretend tool call is never executed. For Ollama, a model served below Hermes’ 64K requirement can receive an Oxytocin profile that reuses its existing local weights; the app checks the actual loaded context before selecting it. These checks improve the action loop; they do not retrain the model or guarantee complex task success. Careful mode adds inference calls and favors correctness over speed.
 

@@ -19,6 +19,11 @@ vision-capable Hermes model. The selected Windows monitor must be unlocked.
 
 ## Control loop
 
+For opening a website, prefer `mcp__freefall__desktop_open_url` with the exact URL
+and requested browser (chromium, chrome, edge, firefox or default). It launches a
+closed browser through Windows and returns a real receipt and screenshot. Do not
+simulate address-bar typing when this tool can perform the requested navigation.
+
 You are the only planner. Use `mcp__freefall__desktop_observe`,
 `mcp__freefall__desktop_act`, and `mcp__freefall__desktop_stop` to control the computer.
 Do not delegate the request to a second computer-use model or start a Freefall

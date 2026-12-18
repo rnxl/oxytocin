@@ -26,7 +26,7 @@ def configure(freefall_python: Path, *, mode: str = "drive", display: int = 1, m
         "supports_parallel_tool_calls": True,
         "timeout": 90,
         "elicitation": {"enabled": True, "timeout": 60},
-        "tools": {"include": ["desktop_observe", "desktop_act", "desktop_stop"], "resources": False, "prompts": False},
+        "tools": {"include": ["desktop_observe", "desktop_act", "desktop_open_url", "desktop_stop"], "resources": False, "prompts": False},
     }
     changes = {"mcp_servers.freefall": entry, "tools.tool_search.enabled": "off"}
     if not (get_hermes_home() / "config.yaml").exists():

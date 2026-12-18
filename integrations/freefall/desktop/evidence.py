@@ -89,7 +89,7 @@ def browser_target(text):
         target = ""
     if not target or not re.search(r"\b(open|launch|navigate|visit|go to|browser)\b", text, re.IGNORECASE):
         return None
-    requested = "chrome.exe" if re.search(r"\b(chrome|chromium)\b", text, re.IGNORECASE) else ""
+    requested = "chrome.exe" if re.search(r"\b(chrome|chromium|chrominuim)\b", text, re.IGNORECASE) else ""
     simple = not re.search(r"\b(create|write|delete|send|submit|upload|download|search|star|fork|commit|add|sign|login)\b", text, re.IGNORECASE)
     return {"host": target, "label": target.split(".")[0], "process": requested, "simple": simple}
 
@@ -112,7 +112,7 @@ class Evidence:
         if metadata:
             self.frame, self.image = metadata, image
             self.observations += 1
-        if not name.endswith("desktop_act"):
+        if not name.endswith(("desktop_act", "desktop_open_url")):
             return
         self.attempts += 1
         self.failures.clear()
@@ -150,14 +150,37 @@ class Evidence:
             return "No current screenshot was returned by the desktop connection."
         if self.frame.get("desktop", {}).get("input_available") is False:
             return "Windows is locked or its interactive session is unavailable. Unlock this PC to continue."
+        if self.failures:
+            return self.failures[-1]
         proof = self.browser_proof()
         if proof and not proof["matched"]:
             return f"The active window does not confirm {proof['target']} in the requested browser."
         if self.executed == 0 and not (proof and proof["matched"]):
             return "No successful desktop input was confirmed."
-        if self.failures:
-            return self.failures[-1]
         return None
+
+    def native_launch_matches_task(self):
+        """Allow a visual check of a native launch when Windows' title is stale."""
+        target = browser_target(self.task)
+        opened = self.frame.get("opened_url") or {}
+        desktop = self.frame.get("desktop") or {}
+        foreground = desktop.get("foreground") or {}
+        process = foreground.get("process", "").lower()
+        expected = {"chromium":"chrome.exe", "chrome":"chrome.exe", "edge":"msedge.exe", "firefox":"firefox.exe"}
+        allowed = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "librewolf.exe"}
+        if (self.mode != "drive" or not target or not self.image or self.failures
+                or desktop.get("input_available") is False or process not in allowed):
+            return False
+        try:
+            host = (urlsplit(opened.get("url", "")).hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            return False
+        choice = opened.get("browser")
+        browser_matches = choice == "default" or process == expected.get(choice)
+        requested_matches = not target["process"] or process == target["process"]
+        receipt = any(row.get("status") == "executed" and row.get("line") == "open_url " + opened.get("url", "")
+                      for row in self.frame.get("results", []))
+        return bool(host == target["host"] and browser_matches and requested_matches and receipt)
 
     def confirmed_browser_text(self):
         target, proof = browser_target(self.task), self.browser_proof()
