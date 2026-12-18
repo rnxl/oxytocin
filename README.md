@@ -16,6 +16,14 @@ The interface uses solid graphite surfaces, a chat workspace, a desktop preview,
 
 The browser version is an interactive **UI preview with sample responses and a sample screen**. It has no access to your desktop or model server. The Windows build is an unsigned early release for an unlocked Windows 10/11 x64 desktop.
 
+## Reliable desktop actions
+
+The visible AI pointer follows real input while the agent acts. **Careful** mode is the default: short action batches, native execution receipts, a fresh screenshot check by the same local model, and at most two correction attempts. **Fast** skips the extra model check and keeps execution receipt checks. Changing quality starts a new task.
+
+A model saying “done” does not execute input. Oxytocin withholds unverified completion text and reports missing evidence when no action ran. Opening GitHub requires a matching foreground browser process and window title as well as the screen check in Careful mode; this is not independent proof of the exact URL. The model check can still be wrong.
+
+Discovery tests automatic structured tool calling. If it fails, the app shows the reason. On the model server, use the model’s matching chat template and native tool parser. Ordinary text containing a pretend tool call is never executed. For Ollama, a model served below Hermes’ 64K requirement can receive an Oxytocin profile that reuses its existing local weights; the app checks the actual loaded context before selecting it. These checks improve the action loop; they do not retrain the model or guarantee complex task success. Careful mode adds inference calls and favors correctness over speed.
+
 ## How it works
 
 The real Hermes `AIAgent` runs behind a sandboxed Electron renderer. A persistent local Freefall MCP process captures the screen and executes native Windows mouse and keyboard input. An action batch returns its resulting screenshot in the same call, avoiding a second observation round trip. Inference speed still depends on your model, its host, and the network; no comparative speed claim is established.
@@ -31,4 +39,4 @@ Oxytocin is an independent fork, not an official Nous Research product. The prod
 
 ## Development and verification
 
-See the [Windows app build guide](integrations/freefall/desktop/README.md) and [terminal integration guide](integrations/freefall/README.md). Native executable startup, packaged Python, automatic discovery, real screen capture, chat persistence, model controls, and Stop have been exercised on Windows. The web UI has desktop and mobile interaction checks. A complete task driven by a real local vision model remains unverified because no compatible server was reachable on the test network.
+See the [Windows app build guide](integrations/freefall/desktop/README.md) and [terminal integration guide](integrations/freefall/README.md). Native executable startup, packaged Python, automatic discovery, real screen capture, chat persistence, model controls, and Stop have been exercised on Windows. The web UI has desktop and mobile interaction checks. Gemma 4 abliterated 12B has completed a real desktop navigation task: three native inputs navigated an already-open Chromium window to GitHub, followed by a local-model screen check and an independent browser URL check. This is one bounded task, not a general reliability or speed benchmark.

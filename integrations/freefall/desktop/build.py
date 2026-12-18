@@ -48,7 +48,7 @@ def build(repo: Path, freefall: Path, output: Path):
     client = resources / "app"
     client.mkdir(exist_ok=True)
     here = Path(__file__).parent
-    for name in ("main.cjs", "preload.cjs", "package.json"):
+    for name in ("main.cjs", "preload.cjs", "package.json", "cursor.cjs", "cursor.html"):
         shutil.copy2(here / "electron" / name, client / name)
     shutil.copy2(here / "launch.py", client / "launch.py")
     shutil.copytree(here / "ui", client / "ui", dirs_exist_ok=True)
@@ -68,7 +68,7 @@ def build(repo: Path, freefall: Path, output: Path):
                   "freefall_source": "../runtime/freefall", "freefall_dependencies": "../runtime/freefall-deps",
                   "freefall_boot": "../runtime/freefall_boot.py"}
     (client / "runtime.json").write_text(json.dumps(descriptor, indent=2), encoding="utf-8")
-    (app / "Read me.txt").write_text("Oxytocin 0.1.2\n\nOpen Oxytocin.exe. Python and the app runtimes are included. No terminal is required.\n\nOxytocin is a fork of Nous Research's Hermes Agent using a Freefall desktop-control fork.\nThe local model runs on your own PC or another PC on your network. Enable LAN serving on the model PC.\n\nSource: https://github.com/rnxl/oxytocin\nHermes upstream: https://github.com/NousResearch/hermes-agent\nFreefall upstream: https://github.com/walidboulanouar/freefall\n\nDesign follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.\n", encoding="utf-8")
+    (app / "Read me.txt").write_text("Oxytocin 0.2.0\n\nOpen Oxytocin.exe. Python and the app runtimes are included. No terminal is required.\n\nOxytocin is a fork of Nous Research's Hermes Agent using a Freefall desktop-control fork.\nThe local model runs on your own PC or another PC on your network. Enable LAN serving on the model PC.\n\nSource: https://github.com/rnxl/oxytocin\nHermes upstream: https://github.com/NousResearch/hermes-agent\nFreefall upstream: https://github.com/walidboulanouar/freefall\n\nDesign follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.\n", encoding="utf-8")
     subprocess.run([sys.executable, str(here / "set_icon.py"), str(app / "Oxytocin.exe"), str(here / "ui" / "icon.ico")], check=True, timeout=60)
     print(app / "Oxytocin.exe")
     return app

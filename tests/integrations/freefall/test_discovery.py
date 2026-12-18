@@ -66,6 +66,7 @@ def test_discovery_selects_largest_verified_vision_tool_model(model_server, monk
     assert report["selected"]["name"] == "vision-72B"
     assert report["selected"]["verified"]
     assert len(calls) == 1
+    assert calls[0]["tool_choice"] == "auto"
     assert calls[0]["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
     config = ConfigStore.active().read(ConfigLayer.RAW)
     assert config["model"]["default"] == "vision-72B"
@@ -95,4 +96,18 @@ def test_incorrect_image_tool_result_is_rejected(model_server, monkeypatch):
 
     monkeypatch.setattr(discovery, "request", wrong)
     with pytest.raises(ValueError, match="correct image colors"):
+        discovery.verify(discovery.Model(f"http://127.0.0.1:{port}/v1", "vision-72B", "test"))
+
+
+def test_text_that_describes_a_tool_call_is_rejected(model_server, monkeypatch):
+    port, _ = model_server
+    original = discovery.request
+
+    def text_only(url, data=None, **kwargs):
+        response = original(url, data, **kwargs)
+        response["choices"][0]["message"] = {"content": 'report_colors(left="red", right="blue")'}
+        return response
+
+    monkeypatch.setattr(discovery, "request", text_only)
+    with pytest.raises(ValueError, match="native tool parser"):
         discovery.verify(discovery.Model(f"http://127.0.0.1:{port}/v1", "vision-72B", "test"))

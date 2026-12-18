@@ -1,6 +1,6 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const methods = new Set(['state', 'new_chat', 'scan', 'send', 'answer', 'stop', 'capture', 'resume', 'mode']);
+const methods = new Set(['state', 'new_chat', 'scan', 'send', 'answer', 'stop', 'capture', 'resume', 'mode', 'quality']);
 contextBridge.exposeInMainWorld('oxytocin', {
   request(method, params = {}) {
     if (!methods.has(method)) return Promise.reject(new Error('Unsupported app request'));

@@ -13,7 +13,7 @@
   };
   const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.mouse}</svg>`;
   document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
-  const state = { chats: [], current: null, busy: false, stopped: false, selected: null, models: [], mode: 'drive', activities: [], question: null, computer: native ? 'This Windows PC' : 'Windows PC · Sample screen' };
+  const state = { chats: [], current: null, busy: false, stopped: false, selected: null, models: [], mode: 'drive', quality: 'careful', activities: [], question: null, computer: native ? 'This Windows PC' : 'Windows PC · Sample screen' };
   let toastTimer;
   let demoGeneration = 0;
   const uid = () => crypto.randomUUID();
@@ -23,7 +23,7 @@
   function scrollBottom() { const scroller = $('chat-scroll'); scroller.scrollTop = scroller.scrollHeight; }
   function showDialog(id) { if (!$(id).open) $(id).showModal(); }
   function closeDialog(id) { if ($(id).open) $(id).close(); }
-  function shortModel(model) { return model ? model.name.split('/').pop().replace(/:latest$/, '') : 'Choose a local model'; }
+  function shortModel(model) { return model ? (model.source_model || model.name).split('/').pop().replace(/:latest$/, '').replace(/-[a-f0-9]{8}-ctx64k(?::latest)?$/, ' · 64K') : 'Choose a local model'; }
   function renderStatus() {
     $('computer-name').textContent = state.computer;
     $('sidebar-model').textContent = state.selected ? shortModel(state.selected) : 'Local models';
@@ -42,6 +42,8 @@
     $('mode-button').disabled = state.busy;
     $('scan-button').disabled = state.busy;
     $('network-scan').disabled = state.busy;
+    $('quality-select').disabled = state.busy;
+    $('quality-select').value = currentChat()?.quality || state.quality;
   }
   function renderChats() {
     const list = $('chat-list'); list.replaceChildren();
@@ -62,6 +64,7 @@
     const body = document.createElement('div'); body.className = 'message-body'; body.textContent = message.text || ''; node.append(head, body); return node;
   }
   function renderConversation() {
+    $('quality-select').value = currentChat()?.quality || state.quality;
     const chat = currentChat(); $('messages').replaceChildren(); $('empty-state').hidden = Boolean(chat?.messages.length);
     (chat?.messages || []).forEach(message => $('messages').append(messageNode(message))); $('chat-title').textContent = chat?.title || 'New task'; scrollBottom();
   }
@@ -91,7 +94,7 @@
       const row = document.createElement('div'); row.className = 'activity-row';
       const symbol = document.createElement('span'); symbol.className = 'activity-symbol'; symbol.innerHTML = icon(activity.status === 'done' ? 'check' : 'clock');
       const text = document.createElement('div'); text.textContent = activity.label || readableAction(activity.name);
-      const meta = document.createElement('small'); meta.textContent = native ? state.computer : 'Sample action'; text.append(meta);
+      const meta = document.createElement('small'); meta.textContent = activity.receipt ? `${activity.receipt.executed} confirmed inputs · ${activity.receipt.frames} frames` : native ? state.computer : 'Sample action'; text.append(meta);
       if (activity.args) { const detail = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = 'Details'; const code = document.createElement('div'); code.className = 'activity-detail'; code.textContent = JSON.stringify(activity.args, null, 2); detail.append(summary, code); text.append(detail); }
       row.append(symbol, text); $('activity-list').append(row);
       if (index >= Math.max(0, state.activities.length - 3)) { const mini = row.cloneNode(true); mini.querySelector('details')?.remove(); $('activity-preview').append(mini); }
@@ -101,9 +104,10 @@
     $('model-list').replaceChildren();
     state.models.forEach(model => {
       const row = document.createElement('div'); row.className = 'model-row'; const symbol = document.createElement('span'); symbol.className = 'model-symbol'; symbol.innerHTML = icon('server');
-      const text = document.createElement('div'); const title = document.createElement('strong'); title.textContent = model.name; const meta = document.createElement('small');
-      meta.textContent = `${model.parameters_b ? model.parameters_b + 'B parameters · ' : ''}${model.server || 'Compatible server'}${native ? ' · ' + new URL(model.endpoint).host : ' · Sample server'}`; text.append(title, meta);
-      const selected = state.selected?.name === model.name && state.selected?.endpoint === model.endpoint; const status = document.createElement('span'); status.className = 'model-state' + (selected ? ' selected' : ''); status.textContent = selected ? 'Selected' : model.vision === false ? 'Text only' : 'Available'; row.append(symbol, text, status); $('model-list').append(row);
+      const text = document.createElement('div'); const title = document.createElement('strong'); title.textContent = shortModel(model); title.title = model.name; const meta = document.createElement('small');
+      meta.textContent = `${model.parameters_b ? model.parameters_b + 'B parameters · ' : ''}${model.context_length ? Math.round(model.context_length / 1000) + 'K context · ' : ''}${model.server || 'Compatible server'}${native ? ' · ' + new URL(model.endpoint).host : ' · Sample server'}`; text.append(title, meta);
+      if (model.check_error) { const error = document.createElement('small'); error.className = 'model-error'; error.textContent = model.check_error; text.append(error); }
+      const selected = state.selected?.name === model.name && state.selected?.endpoint === model.endpoint; const status = document.createElement('span'); status.className = 'model-state' + (selected ? ' selected' : ''); status.textContent = selected ? 'Selected' : model.check_error ? 'Check failed' : model.vision === false ? 'Text only' : 'Available'; row.append(symbol, text, status); $('model-list').append(row);
     });
   }
   function question(data) {
@@ -120,10 +124,12 @@
     if (type === 'ready' || type === 'state') {
       const currentMessages = currentChat()?.messages;
       if (data.chats) { state.chats = data.chats; if ((state.busy || data.busy) && state.current && currentMessages) { const chat = currentChat(); if (chat && currentMessages.length > chat.messages.length) chat.messages = currentMessages; } }
-      for (const key of ['busy', 'stopped', 'mode', 'selected', 'models', 'computer']) if (key in data) state[key] = data[key];
+      for (const key of ['busy', 'stopped', 'mode', 'quality', 'selected', 'models', 'computer']) if (key in data) state[key] = data[key];
       renderStatus(); renderChats(); renderModels(); if (!state.busy) renderConversation();
     } else if (type === 'delta') updateMessage(data, true);
     else if (type === 'message') updateMessage(data);
+    else if (type === 'phase') { $('progress-title').textContent = data.title; $('progress-detail').textContent = data.detail; }
+    else if (type === 'verification') { $('progress-title').textContent = data.status === 'unverified' ? 'Result not confirmed' : data.status === 'stopped' ? 'Control stopped' : data.status === 'screen_checked' ? 'Screen checked by local model' : 'Execution receipts checked'; $('progress-detail').textContent = `${data.executed} confirmed inputs · ${data.frames} frames. ${data.detail}`; }
     else if (type === 'error') { toast(data.message); $('progress-title').textContent = 'Needs your attention'; $('progress-detail').textContent = data.message; }
     else if (type === 'activity') { const existing = state.activities.find(a => a.id === data.id); if (existing) Object.assign(existing, data); else state.activities.push(data); renderActivities(); $('progress-title').textContent = readableAction(data.name); $('progress-detail').textContent = data.status === 'running' ? 'Working on the current screen' : 'Inspecting the result before continuing'; }
     else if (type === 'frame') { $('real-screen').src = data.url; $('real-screen').hidden = false; $('sample-screen').hidden = true; $('screen-placeholder').hidden = true; $('capture-label').textContent = 'Latest captured screen'; $('capture-time').textContent = new Date(data.captured * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
@@ -139,7 +145,8 @@
   ];
   async function demoRequest(method, params = {}) {
     if (method === 'state') return state;
-    if (method === 'new_chat') return { chat: { id: uid(), title: 'New task', messages: [], updated: Date.now() / 1000 } };
+    if (method === 'new_chat') return { chat: { id: uid(), title: 'New task', quality: state.quality, messages: [], updated: Date.now() / 1000 } };
+    if (method === 'quality') { state.quality = params.quality; return { quality: state.quality }; }
     if (method === 'scan') { event('discovery', { phase: 'searching', message: 'Searching sample network' }); await new Promise(resolve => setTimeout(resolve, 600)); state.models = demoModels; state.selected = demoModels[0]; renderModels(); renderStatus(); event('discovery', { phase: 'ready', message: 'Sample model connected', selected: demoModels[0], detail: 'UI preview · No network scan was performed' }); return { accepted: true }; }
     if (method === 'stop') { demoGeneration++; state.busy = false; state.stopped = true; $('progress-title').textContent = 'Control stopped'; $('progress-detail').textContent = 'Resume when you are ready to continue'; renderStatus(); return { stopped: true }; }
     if (method === 'resume') { state.stopped = false; renderStatus(); toast('Sample control resumed'); return {}; }
@@ -175,6 +182,7 @@
     const result = await request('send', { chat_id: chat.id, text }); if (!result && !native) state.busy = false; persist();
   }
   $('new-task').addEventListener('click', newChat); $('send-button').addEventListener('click', send);
+  $('quality-select').addEventListener('change', async () => { const quality = $('quality-select').value; const changed = await request('quality', { quality }); if (!changed) return renderStatus(); state.quality = quality; await newChat(); toast(quality === 'careful' ? 'Careful: smaller steps, screen checks and corrections' : 'Fast: action receipts checked, fewer model calls'); });
   $('prompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } });
   document.addEventListener('keydown', e => { if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); void newChat(); } });
   document.querySelectorAll('[data-prompt]').forEach(button => button.addEventListener('click', () => { $('prompt').value = button.dataset.prompt; $('prompt').focus(); }));

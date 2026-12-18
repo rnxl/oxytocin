@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
-import re
 import socket
 import threading
 import time
@@ -17,6 +15,7 @@ from pathlib import Path
 from hermes_cli.config_store import ConfigStore
 from hermes_constants import get_hermes_home
 from integrations.freefall import discovery
+from integrations.freefall.desktop.evidence import Evidence, action_requested, claims_execution, screen_check, tool_image
 
 
 class Runtime:
@@ -36,6 +35,11 @@ class Runtime:
         self.folder = get_hermes_home() / "freefall-desktop"
         self.folder.mkdir(parents=True, exist_ok=True)
         self.chats = self._load()
+        settings_file = self.folder / "settings.json"
+        self.quality = json.loads(settings_file.read_text(encoding="utf-8")).get("quality", "careful") if settings_file.exists() else "careful"
+        self.evidence = None
+        self.output_chunks = []
+        self.acting = False
 
     def _load(self):
         path = self.folder / "chats.json"
@@ -57,7 +61,7 @@ class Runtime:
 
     def state(self):
         return {"computer": socket.gethostname(), "busy": self.busy, "stopped": self.stopped,
-                "mode": self.mode, "selected": self.selected, "models": self.models, "chats": self.public_chats()}
+                "mode": self.mode, "quality": self.quality, "selected": self.selected, "models": self.models, "chats": self.public_chats()}
 
     def start_job(self, fn, *args):
         with self.lock:
@@ -97,9 +101,16 @@ class Runtime:
                 verified = discovery.verify(model)
             except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
                 failures.append({"name": model.name, "reason": str(exc)[:300]})
+                for row in self.models:
+                    if row["name"] == model.name and row["endpoint"] == model.endpoint:
+                        row["check_error"] = str(exc)[:300]
+                self.emit("models", {"models": self.models, "networks": subnets})
                 continue
             discovery.configure_model(verified)
             self.selected = asdict(verified)
+            if verified.name != model.name:
+                self.models.append(self.selected)
+                self.emit("models", {"models": self.models, "networks": subnets})
             self.agent = None
             self.emit("discovery", {"phase": "ready", "message": "Local model connected", "selected": self.selected})
             return
@@ -109,9 +120,16 @@ class Runtime:
 
     def new_chat(self):
         chat_id = uuid.uuid4().hex
-        self.chats[chat_id] = {"id": chat_id, "title": "New task", "messages": [], "history": [], "updated": time.time()}
+        self.chats[chat_id] = {"id": chat_id, "title": "New task", "quality": self.quality, "messages": [], "history": [], "updated": time.time()}
         self.save()
         return {"chat": {k: v for k, v in self.chats[chat_id].items() if k != "history"}}
+
+    def set_quality(self, quality):
+        if quality not in {"careful", "fast"} or self.busy:
+            raise ValueError("Choose Careful or Fast after the current task ends")
+        self.quality = quality
+        (self.folder / "settings.json").write_text(json.dumps({"quality": quality}), encoding="utf-8")
+        return {"quality": quality}
 
     def ask(self, questions):
         request_id = uuid.uuid4().hex
@@ -119,11 +137,14 @@ class Runtime:
         record = {"event": event, "answer": {"outcome": "cancelled"}}
         with self.lock:
             self.pending[request_id] = record
+        self.emit("cursor", {"active": False, "immediate": True})
         self.emit("question", {"id": request_id, "questions": questions})
         event.wait(60)
         with self.lock:
             self.pending.pop(request_id, None)
         self.emit("question_closed", {"id": request_id})
+        if self.acting and not self.stopped and record["answer"].get("outcome") == "submitted":
+            self.emit("cursor", {"active": True})
         return record["answer"]
 
     def answer(self, request_id, answer):
@@ -143,28 +164,117 @@ class Runtime:
         if model is None:
             raise ValueError("Connect a local vision model before sending a task")
         skill = (Path(__file__).parents[1] / "SKILL.md").read_text(encoding="utf-8")
+        careful = self.chats[chat_id].get("quality", "careful") == "careful"
+        max_output = 4096 if careful else 2048
+        if model.get("context_length"):
+            max_output = min(max_output, max(512, model["context_length"] // 4))
+        skill += "\n\nTask pacing: " + ("Take at most 3 predictable actions per batch and inspect each result." if careful else "Batch predictable actions; inspect after navigation.")
         return factory(model=model["name"], base_url=model["endpoint"], api_key="local",
                        provider="custom", enabled_toolsets=["freefall", "clarify"], quiet_mode=True,
                        skip_context_files=True, skip_memory=True, skip_background_review=True,
-                       session_id=chat_id, max_iterations=80, ephemeral_system_prompt=skill, clarify_callback=self.ask,
-                       stream_delta_callback=lambda text: self.emit("delta", {"chat_id": chat_id, "id": message_id, "text": text}),
+                       session_id=chat_id, max_iterations=60, max_tokens=max_output,
+                       request_overrides={"temperature": 0.2, "parallel_tool_calls": False, **discovery.inference_options(model.get("server"))},
+                       ephemeral_system_prompt=skill, clarify_callback=self.ask,
+                       stream_delta_callback=self._stream_delta,
                        tool_start_callback=self.tool_start, tool_complete_callback=self.tool_complete)
 
+    def _stream_delta(self, text):
+        # Unverified completion claims never reach the chat, even briefly.
+        if isinstance(text, str):
+            self.output_chunks.append(text)
+
     def tool_start(self, call_id, name, args):
+        if name.endswith("desktop_act") and self.mode == "drive":
+            self.acting = True
+            self.emit("cursor", {"active": True})
         self.emit("activity", {"id": call_id, "name": name, "args": args, "status": "running"})
 
     def tool_complete(self, call_id, name, args, result):
-        self.emit("activity", {"id": call_id, "name": name, "status": "done"})
-        text = json.dumps(result) if isinstance(result, dict) else str(result)
-        # Hermes' renderer has already cached the screenshot. Reuse it: another
-        # observe call here would consume the frame ID the model just received.
-        for path in re.findall(r"MEDIA:([^\n]+?\.(?:png|jpe?g|webp))", text):
-            candidate = Path(path.strip().replace("\\\\", "\\"))
-            if candidate.is_file() and candidate.stat().st_size <= 16 * 1024 * 1024:
-                mime = "image/png" if candidate.suffix == ".png" else "image/jpeg"
-                self.emit("frame", {"url": f"data:{mime};base64," + base64.b64encode(candidate.read_bytes()).decode(),
-                                    "captured": time.time()})
+        if name.endswith("desktop_act"):
+            self.acting = False
+            self.emit("cursor", {"active": False})
+        if self.evidence and name.startswith("mcp__freefall__"):
+            self.evidence.record(name, result)
+            if self.evidence.frame.get("stopped"):
+                self.stopped = True
+                self.emit("cursor", {"active": False, "immediate": True})
+                if self.agent:
+                    self.agent.interrupt(hard_cancel=True)
+        self.emit("activity", {"id": call_id, "name": name, "status": "done",
+                              "receipt": self.evidence.summary("working", "") if self.evidence else None})
+        image = tool_image(result)
+        if image:
+            self.emit("frame", {"url": image, "captured": time.time()})
+
+    def _observe_task(self):
+        assert self.evidence is not None
+        result = self.call_desktop("desktop_observe")
+        self.evidence.record("desktop_observe", result)
+        if self.evidence.frame.get("stopped"):
+            self.stopped = True
+            raise ValueError("Desktop control was interrupted. Choose Resume to continue")
+        if self.evidence.frame.get("desktop", {}).get("input_available") is False:
+            raise ValueError("Windows is locked or its interactive session is unavailable. Unlock this PC before sending a desktop task.")
+        if not self.evidence.frame or not self.evidence.image:
+            raise ValueError("The desktop connection did not return a usable screenshot")
+        self.emit("frame", {"url": self.evidence.image, "captured": time.time()})
+
+    def _completion_check(self, candidate, careful):
+        assert self.evidence is not None
+        missing = self.evidence.missing(candidate)
+        if missing is not None or not careful or not (action_requested(self.evidence.task) or claims_execution(candidate)):
+            return missing, False
+        self.emit("phase", {"title": "Checking the result on screen", "detail": "Comparing the captured result with your request"})
+        try:
+            check = screen_check(self.selected, self.evidence)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            check = {"status": "unverified", "evidence": str(exc)[:300], "next_step": ""}
+        if check["status"] != "complete":
+            return check["evidence"] + " " + check.get("next_step", ""), False
+        return None, True
+
+    def _run_checked(self, chat, text):
+        agent = self.agent
+        assert agent is not None
+        self.evidence = Evidence(text, self.mode)
+        careful = chat.get("quality", "careful") == "careful"
+        if action_requested(text):
+            self._observe_task()
+            message = self.evidence.content(text)
+        else:
+            message = text
+        missing, candidate = None, ""
+        for attempt in range(3 if careful else 2):
+            if self.stopped:
                 break
+            self.output_chunks = []
+            self.emit("phase", {"title": "Planning from the current screen" if attempt == 0 else "Checking and correcting the task",
+                                "detail": "Only confirmed desktop actions count as execution"})
+            result = agent.run_conversation(message, conversation_history=chat["history"])
+            chat["history"] = result.get("messages") or chat["history"]
+            candidate = result.get("final_response") or "".join(self.output_chunks)
+            missing, checked = self._completion_check(candidate, careful)
+            if self.stopped:
+                break
+            if missing is None:
+                final = self.evidence.confirmed_browser_text() or candidate or "No text reply was returned"
+                self.emit("verification", self.evidence.summary("screen_checked" if checked else "receipts_checked",
+                                                                 "Screen check passed" if checked else "Execution receipts checked"))
+                return final
+            if self.stopped or self.mode != "drive" or self.evidence.halted:
+                break
+            if attempt < (2 if careful else 1):
+                self._observe_task()
+                message = self.evidence.content(
+                    "[Execution check] The preceding reply is unverified: " + missing +
+                    "\nContinue the original task using real desktop tools and the current frame_id. "
+                    "Do not repeat a claim of success or replay old actions. Inspect the screen and correct the next step. "
+                    "If the tools do not work, explain the blocker honestly.\nOriginal task: " + text)
+        detail = "Control was stopped" if self.stopped else missing or "No completion evidence was returned"
+        self.emit("verification", self.evidence.summary("stopped" if self.stopped else "unverified", detail))
+        return ("Stopped. " if self.stopped else "I could not verify this task. ") + detail + \
+            "\n\nConfirmed desktop actions: " + str(self.evidence.executed) + \
+            ". The model's unsupported completion claim was not accepted."
 
     def send(self, chat_id, text):
         from approval.context import reset_hermes_interactive_context, set_hermes_interactive_context
@@ -190,15 +300,15 @@ class Runtime:
                     self.agent = self._make_agent(chat_id, message_id)
                     self.agent_chat = chat_id
                 else:
-                    self.agent.stream_delta_callback = lambda chunk: self.emit("delta", {"chat_id": chat_id, "id": message_id, "text": chunk})
-                result = self.agent.run_conversation(text, conversation_history=chat["history"])
-            final = result.get("final_response") or ("Stopped" if self.stopped else "Task ended without a text reply")
-            chat["history"] = result.get("messages") or chat["history"]
+                    self.agent.stream_delta_callback = self._stream_delta
+                final = self._run_checked(chat, text)
             chat["messages"].append({"id": message_id, "role": "assistant", "text": final})
             chat["updated"] = time.time()
             self.save()
             self.emit("message", {"chat_id": chat_id, "id": message_id, "role": "assistant", "text": final, "final": True})
         finally:
+            self.acting = False
+            self.emit("cursor", {"active": False, "immediate": True})
             reset_hermes_interactive_context(token)
 
     @staticmethod
@@ -225,6 +335,7 @@ class Runtime:
 
     def stop(self):
         self.stopped = True
+        self.emit("cursor", {"active": False, "immediate": True})
         if self.agent:
             self.agent.interrupt(hard_cancel=True)
         with self.lock:

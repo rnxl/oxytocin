@@ -38,7 +38,8 @@ def main():
         entry = config.read(ConfigLayer.RAW)["mcp_servers"]["freefall"]
         source = (root / descriptor["freefall_source"]).resolve()
         entry["cwd"] = str(source)
-        entry["env"] = {"PYTHONPATH": os.pathsep.join([str(source / "src"), str((root / descriptor["freefall_dependencies"]).resolve())])}
+        entry["env"] = {"PYTHONPATH": os.pathsep.join([str(source / "src"), str((root / descriptor["freefall_dependencies"]).resolve())]),
+                        **{key: os.environ[key] for key in ("OXYTOCIN_CURSOR_HWND", "OXYTOCIN_CURSOR_PID") if key in os.environ}}
         entry["args"] = [str((root / descriptor["freefall_boot"]).resolve()), "desktop", "--mode", "drive"]
         config.set_key("mcp_servers.freefall", entry)
 
@@ -47,6 +48,8 @@ def main():
             return runtime.state()
         if method == "new_chat":
             return runtime.new_chat()
+        if method == "quality":
+            return runtime.set_quality(params.get("quality"))
         if method == "scan":
             return runtime.start_job(runtime.scan, params.get("networks"))
         if method == "send":

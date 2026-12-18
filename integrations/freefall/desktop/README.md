@@ -69,3 +69,19 @@ fixture on port 5000 and exercises typed native chat through the real Hermes
 engine, an actual MCP screenshot, and the image returned to the model. It uses an
 isolated app profile. This verifies the protocol and engine, not model reasoning.
 Both native check scripts accept an executable path as their first argument.
+
+## Quality and visible input
+
+Careful is the default for new tasks. It uses at most three predictable actions per batch, lower-temperature generation, real screenshot input, execution receipts, a separate local screen check, and up to two bounded correction attempts. Fast keeps receipt checks but skips the additional screen check. The same Hermes agent and append-only conversation are retained through corrections. Switching quality creates a new task.
+
+A click-through, non-focusing AI pointer appears during desktop action calls and hides when control stops. The cursor pauses synchronously while Freefall captures the real desktop, then resumes without taking focus. Native Windows testing confirmed that the captured pixels exclude the cursor. Native metadata includes the foreground process/title, visible window titles and screenshot-relative pointer coordinates. No full process paths are included.
+
+Successful input is evidence that a command ran, not proof that the task succeeded. Careful’s semantic screen check uses the selected model and can make mistakes. The GitHub launch guard additionally checks a real foreground browser process and matching window title; it cannot independently prove the exact address. No real-model accuracy or speed benchmark is established.
+
+The native Windows lock/session guard blocks input while LockApp, LogonUI or an unavailable session prevents desktop interaction. Synthetic vision/tool verification passed with Gemma 4 abliterated 12B. Ollama requests disable hidden thinking for tool reliability and verify the active context through /api/ps. When the original model is served below the 64K window required by Hermes, a successful image/tool probe can create a reusable oxytocin/ profile over the existing local weights with num_ctx 64000. The original model is unchanged. The derived profile is rechecked for image/tool support and a real loaded 64K context before selection. No model weights are downloaded.
+
+The chat window minimizes before desktop tasks so its own conversation does not cover the target. It returns for human confirmations. Reopen it from the taskbar to read the result; press Esc twice to latch Stop.
+
+Structured desktop actions carry exact text instead of embedding quoted command strings in JSON. The backend retains its legacy lines interface. Exact HTTP(S) browser-navigation batches confirm before input begins, and Windows keyboard shortcuts allow 75 ms for focus changes before the next command.
+
+On Windows, Gemma 4 abliterated 12B completed navigation in an already-open, maximized Chromium window to https://github.com/ in one batch of three native inputs and two captured frames. The completion passed the model screen check and independent browser URL inspection. A first-start browser launch and comparative speed benchmark are not established by this test.

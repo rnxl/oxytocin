@@ -19,6 +19,7 @@ import zlib
 from dataclasses import asdict, dataclass, replace
 
 from hermes_platform.resolver import system_tool
+from integrations.freefall.ollama_profile import context_profile
 
 PRIVATE = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 PORTS = (11434, 1234, 8000, 8080, 5000)
@@ -37,6 +38,8 @@ class Model:
     context_length: int = 0
     verified: bool = False
     probe_ms: float = 0
+    max_context_length: int = 0
+    source_model: str = ""
 
 
 def private_address(address: str) -> bool:
@@ -115,11 +118,16 @@ def parameter_count(value) -> float:
 
 def _ollama(root: str, data: dict) -> list[Model]:
     models = []
+    running = _ollama_running(root)
     for row in data.get("models", [])[:128]:
         name = row.get("name") or row.get("model")
         if not isinstance(name, str) or not name or row.get("remote_host"):
             continue
-        info = request(root + "/api/show", {"model": name})
+        try:
+            info = request(root + "/api/show", {"model": name}, timeout=10)
+        except (OSError, ValueError, TypeError):
+            # One unavailable metadata response must not lose the server's identity.
+            info = {}
         # Ollama cloud models can be listed locally. Only accept locally stored weights.
         if info.get("remote_host") or info.get("remote_model"):
             continue
@@ -129,8 +137,25 @@ def _ollama(root: str, data: dict) -> list[Model]:
         models.append(Model(root + "/v1", name, "ollama", parameter_count(details.get("parameter_size")),
                             int(row.get("size") or 0), "vision" in caps if isinstance(caps, list) else None,
                             "tools" in caps if isinstance(caps, list) else None,
-                            context_length=int(context[1]) if context else 0))
+                            loaded=name in running,
+                            context_length=int(running.get(name, {}).get("context_length") or (context[1] if context else 0)),
+                            max_context_length=max((value for key, value in (info.get("model_info") or {}).items()
+                                                    if key.endswith(".context_length") and isinstance(value, int)), default=0)))
     return models
+
+
+def _ollama_running(root):
+    try:
+        rows = request(root + "/api/ps").get("models", [])
+        return {row.get("name") or row.get("model"): row for row in rows if isinstance(row, dict)}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def inference_options(server):
+    # Ollama's OpenAI endpoint uses reasoning_effort, not the native think flag.
+    # Long hidden thinking can consume the entire tool-call budget on small models.
+    return {"reasoning_effort": "none"} if server == "ollama" else {}
 
 
 def _lmstudio(root: str, data: dict) -> list[Model]:
@@ -156,7 +181,7 @@ def inspect_server(host: str, port: int) -> list[Model]:
         return []
     for route, parser in (("/api/tags", _ollama), ("/api/v1/models", _lmstudio)):
         try:
-            data = request(root + route)
+            data = request(root + route, timeout=10)
             if isinstance(data.get("models"), list):
                 return parser(root, data)
         except (OSError, ValueError, TypeError, KeyError):
@@ -189,25 +214,36 @@ def _test_image() -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
-def verify(model: Model, timeout=120) -> Model:
+def verify(model: Model, timeout=120, *, allow_profile=True) -> Model:
     """Only synthetic pixels leave this process; never a desktop screenshot."""
     started = time.perf_counter()
-    payload = {"model": model.name, "stream": False, "max_tokens": 256, "temperature": 0,
+    if model.server == "ollama" and 0 < model.max_context_length < 64000:
+        raise ValueError("This model advertises less than the 64K context required by Hermes. Choose a vision/tool model with at least 64K context.")
+    payload = {"model": model.name, "stream": False, "max_tokens": 2048, "temperature": 0,
                "messages": [{"role": "user", "content": [
                    {"type": "text", "text": "Inspect the two solid color panels. Call report_colors with the left and right panel colors as lowercase English color names."},
                    {"type": "image_url", "image_url": {"url": _test_image()}}]}],
                "tools": [{"type": "function", "function": {"name": "report_colors", "description": "Report image colors",
                    "parameters": {"type": "object", "properties": {"left": {"type": "string"}, "right": {"type": "string"}},
                                   "required": ["left", "right"], "additionalProperties": False}}}],
-               "tool_choice": {"type": "function", "function": {"name": "report_colors"}}}
+               "tool_choice": "auto"}
+    payload.update(inference_options(model.server))
     data = request(model.endpoint + "/chat/completions", payload, timeout=timeout)
     calls = data["choices"][0]["message"].get("tool_calls") or []
+    if not calls:
+        raise ValueError("No structured tool call returned. Enable the server's native tool parser and the model's matching chat template; text that describes an action cannot execute it.")
     for call in calls:
         function = call.get("function") or {}
         if function.get("name") == "report_colors":
             args = json.loads(function["arguments"])
             if args.get("left", "").lower().strip() == "red" and args.get("right", "").lower().strip() == "blue":
-                return replace(model, vision=True, tools=True, verified=True,
+                runtime = _ollama_running(model.endpoint.removesuffix("/v1")) if model.server == "ollama" else {}
+                context = int(runtime.get(model.name, {}).get("context_length") or model.context_length)
+                if model.server == "ollama" and context < 64000:
+                    if allow_profile:
+                        return verify(context_profile(model, request), timeout, allow_profile=False)
+                    raise ValueError("Ollama did not load the profile's required 64K context. Configure the server context and reload the model.")
+                return replace(model, vision=True, tools=True, verified=True, context_length=context,
                                probe_ms=round((time.perf_counter() - started) * 1000, 2))
     raise ValueError("Model did not return the correct image colors through a tool call")
 
@@ -218,6 +254,9 @@ def configure_model(model: Model):
     if not (model.verified and model.vision and model.tools):
         raise ValueError("Verify image and tool support before selecting a model")
     config = {"provider": "custom", "default": model.name, "base_url": model.endpoint, "api_key": "", "supports_vision": True}
+    if options := inference_options(model.server):
+        config["extra_body"] = options
+        config["ollama_num_ctx"] = model.context_length
     if model.context_length:
         config["context_length"] = model.context_length
     ConfigStore.active().set_key("model", config)
