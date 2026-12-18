@@ -40,6 +40,7 @@ class Model:
     probe_ms: float = 0
     max_context_length: int = 0
     source_model: str = ""
+    weight_digest: str = ""
 
 
 def private_address(address: str) -> bool:
@@ -140,7 +141,8 @@ def _ollama(root: str, data: dict) -> list[Model]:
                             loaded=name in running,
                             context_length=int(running.get(name, {}).get("context_length") or (context[1] if context else 0)),
                             max_context_length=max((value for key, value in (info.get("model_info") or {}).items()
-                                                    if key.endswith(".context_length") and isinstance(value, int)), default=0)))
+                                                    if key.endswith(".context_length") and isinstance(value, int)), default=0),
+                            weight_digest=str(row.get("digest") or "")))
     return models
 
 

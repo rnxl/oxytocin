@@ -11,10 +11,14 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from hermes_cli.config_store import ConfigStore
 from hermes_constants import get_hermes_home
 from integrations.freefall import discovery
+from integrations.freefall.advisor import cache
+from integrations.freefall.advisor.preferences import Preferences
+from integrations.freefall.advisor.service import activate, compare
 from integrations.freefall.desktop.evidence import Evidence, action_requested, claims_execution, screen_check, tool_image
 from integrations.freefall.desktop.navigation import parse_navigation, run_navigation
 
@@ -30,6 +34,7 @@ class Runtime:
         self.stopped = False
         self.selected = None
         self.models = []
+        self.available_models = []
         self.mode = "dry-run"
         self.pending = {}
         self.lock = threading.RLock()
@@ -41,6 +46,10 @@ class Runtime:
         self.evidence = None
         self.output_chunks = []
         self.acting = False
+        self.advisor_cancel = threading.Event()
+        preferences_file = self.folder / "advisor-preferences.json"
+        self.model_preferences = Preferences.parse(json.loads(preferences_file.read_text(encoding="utf-8"))) if preferences_file.exists() else None
+        self.advice = None
 
     def _load(self):
         path = self.folder / "chats.json"
@@ -62,7 +71,8 @@ class Runtime:
 
     def state(self):
         return {"computer": socket.gethostname(), "busy": self.busy, "stopped": self.stopped,
-                "mode": self.mode, "quality": self.quality, "selected": self.selected, "models": self.models, "chats": self.public_chats()}
+                "mode": self.mode, "quality": self.quality, "selected": self.selected, "models": self.models, "chats": self.public_chats(),
+                "model_preferences": asdict(self.model_preferences) if self.model_preferences else None, "advice": self.advice}
 
     def start_job(self, fn, *args):
         with self.lock:
@@ -87,37 +97,99 @@ class Runtime:
     def scan(self, networks=None):
         from tools.mcp.manager import discover_mcp_tools
 
+        self.advisor_cancel.clear()
         self.emit("discovery", {"phase": "searching", "message": "Looking for model servers on your network"})
         discover_mcp_tools(allowed_mcp_names=["freefall"])
         subnets = discovery.connected_networks() if not networks else networks
         found = discovery.discover(subnets)
+        self.available_models = found
         self.models = [asdict(model) for model in found]
         self.emit("models", {"models": self.models, "networks": subnets})
-        failures = []
-        for model in found:
-            if model.vision is False or model.tools is False:
-                continue
-            self.emit("discovery", {"phase": "verifying", "message": f"Checking {model.name}", "model": model.name})
-            try:
-                verified = discovery.verify(model)
-            except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-                failures.append({"name": model.name, "reason": str(exc)[:300]})
-                for row in self.models:
-                    if row["name"] == model.name and row["endpoint"] == model.endpoint:
-                        row["check_error"] = str(exc)[:300]
-                self.emit("models", {"models": self.models, "networks": subnets})
-                continue
-            discovery.configure_model(verified)
-            self.selected = asdict(verified)
-            if verified.name != model.name:
-                self.models.append(self.selected)
-                self.emit("models", {"models": self.models, "networks": subnets})
-            self.agent = None
-            self.emit("discovery", {"phase": "ready", "message": "Local model connected", "selected": self.selected})
+        if not self.model_preferences:
+            self.emit("discovery", {"phase": "preference_required", "message": "Which model style do you prefer?",
+                                    "detail": "Choose Standard, Abliterated or Either before comparing models"})
             return
-        self.selected = None
-        self.emit("discovery", {"phase": "empty", "message": "No suitable model server found", "failures": failures,
-                                "detail": "On the model PC, enable LAN serving in Ollama or LM Studio and allow its API port. Then scan again."})
+        saved = cache.read(self.folder, self.model_preferences, found)
+        if saved and not self.advisor_cancel.is_set():
+            self.advice = saved
+            self.models = saved["results"]
+            chosen = saved.get("manual_selected") or saved.get("selected")
+            if chosen:
+                fields = discovery.Model.__dataclass_fields__
+                fresh = discovery.verify(discovery.Model(**{k: v for k, v in chosen.items() if k in fields}))
+                chosen = {**chosen, **asdict(fresh)}
+                self._select_model(chosen)
+            else:
+                self.selected = self.agent = self.agent_chat = None
+            self.emit("advisor", saved)
+            self.emit("models", {"models": self.models})
+            self.emit("discovery", {"phase": "ready" if chosen else "empty", "message": "Saved model comparison",
+                                    "detail": "Previous timings · Benchmark again for a fresh comparison", "selected": self.selected})
+            return
+        self._compare_models(found)
+
+    def advise(self, preferences):
+        self.advisor_cancel.clear()
+        self.model_preferences = Preferences.parse(preferences)
+        (self.folder / "advisor-preferences.json").write_text(json.dumps(asdict(self.model_preferences)), encoding="utf-8")
+        found = self.available_models
+        if not found:
+            self.scan()
+        else:
+            self._compare_models(found)
+
+    def _compare_models(self, found):
+        if self.model_preferences is None:
+            raise ValueError("Choose a model style first")
+        self.advice = compare(found, self.model_preferences, self.emit, self.advisor_cancel.is_set)
+        if not self.advisor_cancel.is_set():
+            cache.write(self.folder, self.advice, found)
+        self.models = self.advice["results"]
+        self.emit("models", {"models": self.models})
+        chosen = self.advice["selected"]
+        if chosen and not self.advisor_cancel.is_set():
+            self._select_model(chosen)
+            self.emit("discovery", {"phase": "ready", "message": "Best tested model connected", "selected": self.selected,
+                                    "detail": "Passed all 3 checks · " + str(round(chosen["benchmark"]["warm_latency_ms"] / 1000, 1)) + " s per warm test"})
+        else:
+            if not self.advisor_cancel.is_set():
+                self.selected = self.agent = self.agent_chat = None
+            self.emit("discovery", {"phase": "empty", "message": "No matching model passed every check",
+                                    "detail": "Review the test results, change your model style, or add another vision/tool model on the serving PC"})
+
+    def _select_model(self, chosen):
+        self.selected = activate(chosen)
+        self.agent = self.agent_chat = None
+        chat = self.new_chat()["chat"]
+        self.emit("model_selected", {"selected": self.selected, "chat_id": chat["id"]})
+
+    def select_model(self, name, endpoint):
+        report = self.advice or {}
+        rows = report.get("results", [])
+        row = next((r for r in rows if r["name"] == name and r["endpoint"] == endpoint), None)
+        if not row or not row.get("verified") or row.get("check_error"):
+            raise ValueError("Choose a tested vision/tool model from the current comparison")
+        self._select_model(row)
+        report["manual_selected"] = row
+        (self.folder / "advisor-report.json").write_text(json.dumps(report), encoding="utf-8")
+        self.emit("discovery", {"phase": "ready", "message": "Model selected for a new task", "selected": self.selected,
+                                "detail": str(row["benchmark"]["passed"]) + "/3 checks passed · Manual selection"})
+
+    def download_model(self, name, endpoint):
+        from integrations.freefall.advisor.download import pull
+
+        choices = self.advice.get("suggestions", []) if self.advice else []
+        suggestion = next((row for row in choices if row["name"] == name and row["endpoint"] == endpoint), None)
+        if suggestion is None:
+            raise ValueError("Choose a model from the current advisor suggestions")
+        answer = self.ask([{"qid": "download", "question": f"Download {name} (about {suggestion['download_gb']} GB) on {urlsplit(endpoint).netloc}? This uses that model PC's disk and network. Memory fit is estimated; it will be tested after download.",
+                            "choices": ["Download on model PC", "Cancel"]}])
+        if answer.get("answers", {}).get("download") != "Download on model PC":
+            return
+        self.advisor_cancel.clear()
+        pull(suggestion, self.emit, self.advisor_cancel.is_set)
+        if not self.advisor_cancel.is_set():
+            self.scan()
 
     def new_chat(self):
         chat_id = uuid.uuid4().hex
@@ -347,6 +419,7 @@ class Runtime:
 
     def stop(self):
         self.stopped = True
+        self.advisor_cancel.set()
         self.emit("cursor", {"active": False, "immediate": True})
         if self.agent:
             self.agent.interrupt(hard_cancel=True)

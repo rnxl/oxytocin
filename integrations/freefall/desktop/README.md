@@ -16,7 +16,7 @@ no HTTP listener or alternate agent loop. App data lives in
 
 Automatic discovery uses the shared [discovery implementation](../discovery.py).
 It scans localhost and bounded connected private IPv4 subnets, lists available
-models, and selects the largest vision/tool model passing a synthetic-image test.
+models, and compares matching vision/tool models using the model advisor below.
 Serving on the model PC's LAN interface and permitting the API port are required.
 See [network setup and limits](../README.md#remote-pc-discovery).
 
@@ -78,7 +78,7 @@ A click-through, non-focusing AI pointer appears during desktop action calls and
 
 Successful input is evidence that a command ran, not proof that the task succeeded. Careful’s semantic screen check uses the selected model and can make mistakes. Native website launches require a launch receipt and the requested foreground browser. A matching window title confirms the destination; when Windows reports “Untitled,” the local vision model inspects the screenshot instead. No general accuracy or comparative speed benchmark is established.
 
-The native Windows lock/session guard blocks input while LockApp, LogonUI or an unavailable session prevents desktop interaction. Synthetic vision/tool verification passed with Gemma 4 abliterated 12B. Ollama requests disable hidden thinking for tool reliability and verify the active context through /api/ps. When the original model is served below the 64K window required by Hermes, a successful image/tool probe can create a reusable oxytocin/ profile over the existing local weights with num_ctx 64000. The original model is unchanged. The derived profile is rechecked for image/tool support and a real loaded 64K context before selection. No model weights are downloaded.
+The native Windows lock/session guard blocks input while LockApp, LogonUI or an unavailable session prevents desktop interaction. Synthetic vision/tool verification passed with Gemma 4 abliterated 12B. Ollama requests disable hidden thinking for tool reliability and verify the active context through /api/ps. When the original model is served below the 64K window required by Hermes, a successful image/tool probe can create a reusable oxytocin/ profile over the existing local weights with num_ctx 64000. The original model is unchanged. The derived profile is rechecked for image/tool support and a real loaded 64K context before selection. Model downloads are a separate, explicitly confirmed action.
 
 The chat window minimizes before desktop tasks so its own conversation does not cover the target. It returns for human confirmations. Reopen it from the taskbar to read the result; press Esc twice to latch Stop.
 
@@ -91,3 +91,17 @@ On Windows, Gemma 4 abliterated 12B completed navigation in an already-open, max
 Explicit single-purpose website requests route to Freefall desktop_open_url. The exact URL and browser are parsed from the typed request; complex tasks retain the Hermes agent path. The native launcher accepts HTTP(S) URLs and a fixed browser choice, locates known Windows browser executables, and launches them through ShellExecute. It accepts no arbitrary executable or shell command from the model. Native receipts and a fresh browser screenshot support completion. Model-proposed website opens request confirmation; a direct typed request already authorizes that exact URL/browser.
 
 The reported failing request `open github on chrominuim` passed through the chat UI with one native launch receipt: about four seconds with a useful window title and fourteen seconds with the additional local screenshot check for “Untitled.” A separate fresh-profile Chromium start reached GitHub in about 1.6 seconds, independently checked through the test browser debug endpoint. These are bounded local measurements rather than an inference-speed comparison.
+
+## Model advisor
+
+The first comparison asks Standard, Abliterated or Either and saves that choice separately from task quality. Unknown custom-model variants are not treated as standard. Abliteration is inferred from model names, so renamed custom weights may require Either. No abliterated preference receives a speed/accuracy bonus.
+
+Each of up to eight matching installed models gets synthetic color/tool, Save-button targeting and unsupported-completion checks. No real desktop screenshots or input commands are used in comparison. The initial color check loads/validates the model and its Hermes context; the median of the two following request durations measures warm end-to-end latency, including image processing and network time. These tiny checks do not establish general intelligence or reliable completion of arbitrary desktop tasks.
+
+Balanced and Speed choose the lowest warm latency among models passing all checks. Quality prefers more parameters among passing models; model size is a tie preference rather than measured general reasoning quality. A failed model remains available through an explicit Use anyway action after image/tool verification. Every model change starts a new chat; old histories and prompts are preserved. Comparison and downloads respect Stop without clearing the desktop Stop latch.
+
+This PC's RAM and GPU names are read from Windows; NVIDIA VRAM is queried through nvidia-smi when available. For another PC, the advisor uses that server's timings and [Ollama's loaded-model size and GPU placement](https://docs.ollama.com/api/ps). Those are not total host RAM/VRAM, and the client PC's hardware is never substituted. Unsupported remote capacity remains unknown.
+
+Untested download suggestions are drawn from [Qwen 3.5](https://ollama.com/library/qwen3.5) and [huihui_ai's abliterated variants](https://ollama.com/huihui_ai/qwen3.5-abliterated), checked 2026-12-18. The conservative memory estimate is download GB × 1.2 + 4 GiB for runtime/context headroom; actual KV/cache use varies by architecture and server settings. Unknown remote capacity stays unknown. Downloads require a human form specifying the exact model and approximate size, run through the discovered private Ollama server's streaming pull API, and are followed by comparison. No weights were downloaded during development verification. LM Studio models can be compared; additional weights must be installed through LM Studio itself.
+
+Comparisons persist for 24 hours under the app profile, keyed by preferences and the discovered endpoint/name/size/digest inventory. A cached chosen model gets a fresh image/tool/context check, cached timings are labeled, and Benchmark and recommend always reruns all checks. Endpoints and results stay in the private app profile, outside the source/package.

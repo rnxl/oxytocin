@@ -6,7 +6,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const createAICursor = require('./cursor.cjs');
-const methods = new Set(['state', 'new_chat', 'scan', 'send', 'answer', 'stop', 'capture', 'resume', 'mode', 'quality']);
+const methods = new Set(['state', 'new_chat', 'scan', 'advise', 'download_model', 'select_model', 'send', 'answer', 'stop', 'capture', 'resume', 'mode', 'quality']);
 app.setName('Oxytocin');
 app.setAppUserModelId('site.rnxl.oxytocin');
 if (process.env.OXYTOCIN_USER_DATA && path.isAbsolute(process.env.OXYTOCIN_USER_DATA)) app.setPath('userData', process.env.OXYTOCIN_USER_DATA);

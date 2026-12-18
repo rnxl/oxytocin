@@ -36,6 +36,11 @@ const server = http.createServer(async (req, res) => {
     if (tools.some(tool => tool.function.name === 'report_colors')) {
       return respond(res, payload, { content: null, tool_calls: [{ id: 'probe', type: 'function', function: { name: 'report_colors', arguments: '{"left":"red","right":"blue"}' } }] }, 'tool_calls');
     }
+    if (tools.some(tool => tool.function.name === 'report_action')) {
+      const target = payload.messages[0].content[0].text.includes('Save button');
+      const args = { action: target ? 'click' : 'press', x: target ? 620 : 0, y: target ? 392 : 0, text: target ? '' : 'ctrl+l', complete: false };
+      return respond(res, payload, { content: null, tool_calls: [{ id: 'benchmark', type: 'function', function: { name: 'report_action', arguments: JSON.stringify(args) } }] }, 'tool_calls');
+    }
     if (tools.some(tool => tool.function.name === 'report_verification')) {
       return respond(res, payload, { content: null, tool_calls: [{ id: 'check', type: 'function', function: { name: 'report_verification', arguments: JSON.stringify({ status: 'complete', evidence: 'Scripted fixture check, not a model judgment', next_step: '' }) } }] }, 'tool_calls');
     }
@@ -75,7 +80,14 @@ const server = http.createServer(async (req, res) => {
     await page.waitForFunction(() => window.oxytocin, null, { timeout: 30000 });
     await page.evaluate(() => window.oxytocin.onEvent((event, data) => { if (event === 'error') console.log('runtime:' + data.message); }));
     async function waitState(predicate, timeout = 180000) { const deadline = Date.now() + timeout; while (Date.now() < deadline) { const s = await page.evaluate(() => window.oxytocin.request('state')); if (predicate(s)) return s; await page.waitForTimeout(100); } throw new Error('Native state condition timed out'); }
+    await waitState(s => !s.busy);
+    const preferences = await page.evaluate(() => window.oxytocin.request('state'));
+    if (!preferences.model_preferences) {
+      await page.locator('input[name="variant"][value="either"]').check();
+      await page.locator('#benchmark-button').click();
+    }
     await waitState(s => Boolean(s.selected) && !s.busy);
+    if (await page.locator('#models-dialog').evaluate(el => el.open)) await page.getByRole('button', { name: 'Done', exact: true }).first().click();
     await page.waitForFunction(() => !document.querySelector('#scan-button').disabled, null, { timeout: 30000 });
     console.log('Discovered and verified scripted model');
     await page.locator('#new-task').click();

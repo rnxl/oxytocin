@@ -52,6 +52,12 @@ def main():
             return runtime.set_quality(params.get("quality"))
         if method == "scan":
             return runtime.start_job(runtime.scan, params.get("networks"))
+        if method == "advise":
+            return runtime.start_job(runtime.advise, params.get("preferences") or {})
+        if method == "download_model":
+            return runtime.start_job(runtime.download_model, str(params.get("name", "")), str(params.get("endpoint", "")))
+        if method == "select_model":
+            return runtime.start_job(runtime.select_model, str(params.get("name", "")), str(params.get("endpoint", "")))
         if method == "send":
             text = str(params.get("text", "")).strip()
             if not text or len(text) > 32000:

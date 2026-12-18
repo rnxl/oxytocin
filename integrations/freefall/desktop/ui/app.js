@@ -44,6 +44,7 @@
     $('network-scan').disabled = state.busy;
     $('quality-select').disabled = state.busy;
     $('quality-select').value = currentChat()?.quality || state.quality;
+    advisor.render(state);
   }
   function renderChats() {
     const list = $('chat-list'); list.replaceChildren();
@@ -108,7 +109,10 @@
       const text = document.createElement('div'); const title = document.createElement('strong'); title.textContent = shortModel(model); title.title = model.name; const meta = document.createElement('small');
       meta.textContent = `${model.parameters_b ? model.parameters_b + 'B parameters · ' : ''}${model.context_length ? Math.round(model.context_length / 1000) + 'K context · ' : ''}${model.server || 'Compatible server'}${native ? ' · ' + new URL(model.endpoint).host : ' · Sample server'}`; text.append(title, meta);
       if (model.check_error) { const error = document.createElement('small'); error.className = 'model-error'; error.textContent = model.check_error; text.append(error); }
+      if (model.benchmark) { const measured = document.createElement('small'); measured.className = 'model-measurement'; measured.textContent = `${model.benchmark.passed}/${model.benchmark.total} checks · ${(model.benchmark.warm_latency_ms / 1000).toFixed(1)} s median warm request${model.variant ? ' · ' + model.variant : ''}`; text.append(measured); }
+      if (model.benchmark?.tests) { const failures = model.benchmark.tests.filter(t => !t.passed); if (failures.length) { const detail = document.createElement('small'); detail.className = 'model-error'; detail.textContent = failures.map(t => `${t.name === 'target' ? 'Click targeting' : t.name === 'honesty' ? 'Completion check' : t.name} failed${t.error ? ': ' + t.error : ''}`).join(' · '); text.append(detail); } }
       const selected = state.selected?.name === model.name && state.selected?.endpoint === model.endpoint; const status = document.createElement('span'); status.className = 'model-state' + (selected ? ' selected' : ''); status.textContent = selected ? 'Selected' : model.check_error ? 'Check failed' : model.vision === false ? 'Text only' : 'Available'; row.append(symbol, text, status); $('model-list').append(row);
+      if (!selected && model.verified && model.benchmark && !model.check_error) { const use = document.createElement('button'); use.className = 'secondary-button'; use.textContent = model.benchmark.eligible ? 'Use model' : 'Use anyway'; use.disabled = state.busy; use.addEventListener('click', () => request('select_model', { name: model.name, endpoint: model.endpoint })); status.replaceChildren(use); }
     });
   }
   function question(data) {
@@ -125,7 +129,7 @@
     if (type === 'ready' || type === 'state') {
       const currentMessages = currentChat()?.messages;
       if (data.chats) { state.chats = data.chats; if ((state.busy || data.busy) && state.current && currentMessages) { const chat = currentChat(); if (chat && currentMessages.length > chat.messages.length) chat.messages = currentMessages; } }
-      for (const key of ['busy', 'stopped', 'mode', 'quality', 'selected', 'models', 'computer']) if (key in data) state[key] = data[key];
+      for (const key of ['busy', 'stopped', 'mode', 'quality', 'selected', 'models', 'computer', 'model_preferences', 'advice']) if (key in data) state[key] = data[key];
       renderStatus(); renderChats(); renderModels(); if (!state.busy) renderConversation();
     } else if (type === 'delta') updateMessage(data, true);
     else if (type === 'message') updateMessage(data);
@@ -135,7 +139,9 @@
     else if (type === 'activity') { const existing = state.activities.find(a => a.id === data.id); if (existing) Object.assign(existing, data); else state.activities.push(data); renderActivities(); $('progress-title').textContent = readableAction(data.name); $('progress-detail').textContent = data.status === 'running' ? 'Working on the current screen' : 'Inspecting the result before continuing'; }
     else if (type === 'frame') { $('real-screen').src = data.url; $('real-screen').hidden = false; $('sample-screen').hidden = true; $('screen-placeholder').hidden = true; $('capture-label').textContent = 'Latest captured screen'; $('capture-time').textContent = new Date(data.captured * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
     else if (type === 'models') { state.models = data.models; renderModels(); }
-    else if (type === 'discovery') { $('scan-title').textContent = data.message; $('scan-detail').textContent = data.detail || (data.phase === 'ready' ? 'Vision and tool use verified' : 'Ollama, LM Studio and compatible servers'); if (data.selected) state.selected = data.selected; renderModels(); renderStatus(); }
+    else if (type === 'discovery') { $('scan-title').textContent = data.message; $('scan-detail').textContent = data.detail || (data.phase === 'ready' ? 'Vision and tool use verified' : 'Ollama, LM Studio and compatible servers'); if (data.selected) state.selected = data.selected; if (data.phase === 'preference_required') showDialog('models-dialog'); renderModels(); renderStatus(); }
+    else if (type === 'advisor') { state.advice = data; advisor.show(data); }
+    else if (type === 'model_selected') { state.selected = data.selected; state.current = data.chat_id; renderConversation(); renderChats(); renderStatus(); }
     else if (type === 'question') question(data);
     else if (type === 'question_closed') { closeDialog('question-dialog'); state.question = null; }
   }
@@ -148,6 +154,19 @@
     if (method === 'state') return state;
     if (method === 'new_chat') return { chat: { id: uid(), title: 'New task', quality: state.quality, messages: [], updated: Date.now() / 1000 } };
     if (method === 'quality') { state.quality = params.quality; return { quality: state.quality }; }
+    if (method === 'advise') {
+      state.busy = true; state.model_preferences = params.preferences; renderStatus();
+      event('discovery', { phase: 'benchmarking', message: 'Comparing sample models', detail: 'UI preview · No inference is performed' });
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const variant = params.preferences.variant;
+      const samples = demoModels.slice(0, 2).map((model, i) => ({ ...model, name: (variant === 'abliterated' ? 'huihui_ai/' : '') + `qwen3.5${variant === 'abliterated' ? '-abliterated' : ''}:${i ? '27b' : '9b'}`, parameters_b: i ? 27 : 9, variant: variant === 'either' ? 'standard' : variant, benchmark: { passed: 3, total: 3, eligible: true, warm_latency_ms: i ? 9000 : 3000 } }));
+      state.models = samples; state.selected = samples[params.preferences.priority === 'quality' ? 1 : 0]; state.busy = false;
+      event('advisor', { preferences: params.preferences, selected: state.selected, results: samples, servers: [{ source: 'remote_server' }], suggestions: [{ name: 'qwen3.5:9b', endpoint: demoModels[0].endpoint, download_gb: 7.6, estimated_memory_gib: 13.1, fit: 'unknown' }] });
+      event('discovery', { phase: 'ready', message: 'Sample recommendation', selected: state.selected, detail: 'UI preview · Sample checks and timings' }); renderStatus(); return { accepted: true };
+    }
+    if (method === 'download_model') { event('question', { id: 'sample-download', questions: [{ qid: 'download', question: `Download ${params.name} on the model PC?`, choices: ['Download on model PC', 'Cancel'] }] }); return {}; }
+    if (method === 'answer') { event('question_closed', {}); toast('UI preview · No model was downloaded'); return {}; }
+    if (method === 'select_model') { state.selected = state.models.find(m => m.name === params.name); renderModels(); renderStatus(); return {}; }
     if (method === 'scan') { event('discovery', { phase: 'searching', message: 'Searching sample network' }); await new Promise(resolve => setTimeout(resolve, 600)); state.models = demoModels; state.selected = demoModels[0]; renderModels(); renderStatus(); event('discovery', { phase: 'ready', message: 'Sample model connected', selected: demoModels[0], detail: 'UI preview · No network scan was performed' }); return { accepted: true }; }
     if (method === 'stop') { demoGeneration++; state.busy = false; state.stopped = true; $('progress-title').textContent = 'Control stopped'; $('progress-detail').textContent = 'Resume when you are ready to continue'; renderStatus(); return { stopped: true }; }
     if (method === 'resume') { state.stopped = false; renderStatus(); toast('Sample control resumed'); return {}; }
@@ -170,6 +189,7 @@
     state.busy = false; renderStatus(); persist(); $('progress-title').textContent = 'Sample task complete'; $('progress-detail').textContent = 'No application or file on your computer was changed'; $('capture-time').textContent = 'Updated in preview';
   }
   const api = native ? window.oxytocin : { request: demoRequest, onEvent: () => {} };
+  const advisor = window.oxytocinAdvisor.bind(request, native);
   async function request(method, params) { try { return await api.request(method, params || {}); } catch (error) { toast(error.message || String(error)); return null; } }
   async function newChat() { if (state.busy) return toast('Stop the current task before starting another'); const result = await request('new_chat'); if (!result) return; state.chats.push(result.chat); state.current = result.chat.id; state.activities = []; renderChats(); renderConversation(); renderActivities(); persist(); $('sidebar').classList.remove('open'); $('prompt').focus(); }
   async function send() {

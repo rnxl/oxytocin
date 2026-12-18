@@ -13,6 +13,7 @@ const path = require('node:path');
     const info = await page.evaluate(() => window.oxytocin.request('state'));
     assert.equal(info.mode, 'drive'); assert.equal(typeof info.computer, 'string');
     await page.waitForFunction(() => !document.querySelector('#scan-button').disabled, { timeout: 180000 });
+    if (await page.locator('#models-dialog').evaluate(el => el.open)) await page.getByRole('button', { name: 'Done', exact: true }).first().click();
     await page.locator('#new-task').click();
     const state = await page.evaluate(() => window.oxytocin.request('state'));
     assert.ok(state.chats.length > 0);

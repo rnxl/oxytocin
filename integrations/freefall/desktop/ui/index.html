@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Oxytocin</title><meta name="description" content="Oxytocin is a Windows chat app forked from Hermes Agent, with Freefall desktop control and automatic local model discovery">
-  <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script>
+  <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><script src="advisor.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
   <div class="preview-strip" id="preview-strip" hidden><span class="preview-label">UI preview</span><span>Sample responses and screen · No desktop access</span><button id="reset-demo">Reset preview</button></div>
@@ -27,8 +27,25 @@
       </div>
     </main>
   </div>
-  <dialog id="models-dialog"><div class="dialog-header"><div><h2>Local models</h2><p>Automatically find a model on your network</p></div><button class="icon-button" data-close="models-dialog" aria-label="Close models"><span data-icon="close"></span></button></div><div class="scan-status"><span data-icon="radar"></span><div><strong id="scan-title">Searching your network</strong><p id="scan-detail">Ollama, LM Studio and compatible servers</p></div><button class="secondary-button" id="scan-button">Scan again</button></div><div id="model-list" class="model-list"></div><div class="model-help"><strong>Model on another computer?</strong><p>Enable local-network serving on that PC, then allow the model server through its firewall. Oxytocin checks vision and tool use before selecting a model.</p><label for="network-input">Additional subnet <span>optional</span></label><div class="network-input"><input id="network-input" placeholder="192.168.1.0/24" autocomplete="off"><button class="secondary-button" id="network-scan">Scan subnet</button></div></div><div class="dialog-footer"><span>Largest verified model selected automatically</span><button class="secondary-button" data-close="models-dialog">Done</button></div></dialog>
+  <dialog id="models-dialog">
+    <div class="dialog-header"><div><h2>Find your best local model</h2><p>Compare reliable actions and response speed on your hardware</p></div><button class="icon-button" data-close="models-dialog" aria-label="Close models"><span data-icon="close"></span></button></div>
+    <form id="advisor-form" class="advisor-form">
+      <fieldset><legend>Do you want an abliterated model?</legend><div class="variant-choices">
+        <label><input type="radio" name="variant" value="standard" required><span>Standard<small>Original model</small></span></label>
+        <label><input type="radio" name="variant" value="abliterated"><span>Abliterated<small>Modified refusal behavior</small></span></label>
+        <label><input type="radio" name="variant" value="either"><span>Either<small>Compare both</small></span></label>
+      </div></fieldset>
+      <p class="advisor-note">Abliteration does not guarantee better speed or accuracy · Unknown variants are included only with Either</p>
+      <div class="advisor-controls"><label for="model-priority">Optimize for<select id="model-priority" name="priority"><option value="balanced">Balanced</option><option value="speed">Speed</option><option value="quality">Quality</option></select></label><button class="primary-button" id="benchmark-button" type="submit">Benchmark and recommend</button></div>
+    </form>
+    <div class="scan-status"><span data-icon="radar"></span><div><strong id="scan-title">Searching your network</strong><p id="scan-detail">Ollama, LM Studio and compatible servers</p></div><button class="secondary-button" id="scan-button">Scan again</button></div>
+    <section class="advisor-result" id="advisor-result" hidden aria-live="polite"><strong id="advisor-winner"></strong><p id="advisor-reason"></p><p id="advisor-hardware"></p></section>
+    <div id="model-list" class="model-list"></div>
+    <details class="advisor-suggestions" id="advisor-suggestions" hidden><summary>Other models to try</summary><p>These are untested suggestions · Download sizes and 64K memory needs are estimates · A download always asks first</p><div id="suggestion-list"></div></details>
+    <div class="model-help"><strong>Model on another computer?</strong><p>Enable local-network serving on that PC and allow its API port. Benchmarks run on the serving PC. Remote APIs may not expose total RAM or VRAM.</p><label for="network-input">Additional subnet <span>optional</span></label><div class="network-input"><input id="network-input" placeholder="192.168.1.0/24" autocomplete="off"><button class="secondary-button" id="network-scan">Scan subnet</button></div></div>
+    <div class="dialog-footer"><span>3 synthetic checks · No desktop actions during comparison</span><button class="secondary-button" data-close="models-dialog">Done</button></div>
+  </dialog>
   <dialog id="question-dialog"><div class="dialog-header"><div><h2>Oxytocin needs your input</h2><p>Review this step before continuing</p></div></div><form id="question-form"><div id="question-fields"></div><div class="question-actions"><button type="button" class="secondary-button" id="deny-question">Cancel</button><button type="submit" class="primary-button">Continue</button></div></form></dialog>
-  <dialog id="about-dialog"><div class="dialog-header"><div class="about-brand"><img src="icon.svg" width="48" height="48" alt="Oxytocin icon"><h2>Oxytocin</h2></div><button class="icon-button" data-close="about-dialog" aria-label="Close about"><span data-icon="close"></span></button></div><p>A Windows chat app forked from <strong>Nous Research’s Hermes Agent</strong>, with native desktop control from the <strong>Freefall</strong> fork.</p><p>Type a task, connect a local vision model, and let Hermes work through your screen. The browser version is an interface preview with sample responses.</p><div class="about-credit">Design follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0</div><div class="dialog-footer"><span id="app-version">Oxytocin 0.2.1</span><button class="secondary-button" data-close="about-dialog">Done</button></div></dialog>
+  <dialog id="about-dialog"><div class="dialog-header"><div class="about-brand"><img src="icon.svg" width="48" height="48" alt="Oxytocin icon"><h2>Oxytocin</h2></div><button class="icon-button" data-close="about-dialog" aria-label="Close about"><span data-icon="close"></span></button></div><p>A Windows chat app forked from <strong>Nous Research’s Hermes Agent</strong>, with native desktop control from the <strong>Freefall</strong> fork.</p><p>Type a task, connect a local vision model, and let Hermes work through your screen. The browser version is an interface preview with sample responses.</p><div class="about-credit">Design follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0</div><div class="dialog-footer"><span id="app-version">Oxytocin 0.3.0</span><button class="secondary-button" data-close="about-dialog">Done</button></div></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body></html>

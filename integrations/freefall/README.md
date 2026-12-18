@@ -70,7 +70,7 @@ The model server on the other PC must listen on its LAN interface, rather than
 only `127.0.0.1`, and its firewall must allow its API port from your LAN. Enable
 "Serve on Local Network" in LM Studio; for Ollama, set `OLLAMA_HOST=0.0.0.0:11434`
 on the model PC and restart Ollama. A locally stored vision model with tool-call
-support is required. Use a context of at least 16K tokens (32K is preferable) for
+support is required. Use a context of at least 64K tokens for
 Hermes' prompt, tools and images; Ollama's context setting is `OLLAMA_CONTEXT_LENGTH`
 on the server. No model is downloaded by this launcher.
 
@@ -87,7 +87,7 @@ models mid-task. Results and probe failures are written to
 `.freefall-profile/freefall-models.json`. No successful candidate means startup
 stops with an actionable message; no public provider fallback is selected. A
 generic compatible API identifies the endpoint, not where its own backend runs.
-Largest-model preference does not guarantee fastest inference.
+The terminal launcher's largest-model preference does not guarantee fastest inference. The Windows app instead offers the [model advisor](desktop/README.md#model-advisor), with a saved Standard/Abliterated/Either preference, measured synthetic tasks and warm request timings.
 
 ## Latency and limits
 
